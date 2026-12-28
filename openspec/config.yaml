@@ -1,28 +1,40 @@
 schema: spec-driven
 
 context: |
-  Stack técnico: C# 12 / .NET 10 (ASP.NET Core Minimal APIs).
-  Arquitectura: Clean Architecture.
-  Convenciones:
-  - Código, identificadores y commits en inglés; especificaciones y documentación en español.
-  - Usar TypedResults (Results<Ok<T>, NotFound, ValidationProblem, ...>) en todos los endpoints para contratos OpenAPI estrictos.
-  - Modelos de entrada/salida inmutables mediante 'record' y validaciones explícitas.
-  - Evitar capas horizontales innecesarias (no crear servicios genéricos compartidos si la lógica pertenece a un único slice).
-  - Reutilizar infraestructura transversal existente en Shared/ o Common/ antes de crear nuevas abstracciones.
-  - Testing obligatorio con xUnit/NUnit y WebApplicationFactory para pruebas de integración de cada slice.
+  Tech stack: .NET 10, C# (primary constructors, file-scoped namespaces, nullable reference types enabled), Minimal APIs, EF Core.
+  Architecture: Clean Architecture + Domain-Driven Design (Domain, Application, Infrastructure, Web/Api).
+  
+  Core Architectural & Coding Conventions:
+  - CQRS: Use custom `ICommand` / `ICommand<T>` with `ICommandHandler<...>`, and `IQuery<T>` with `IQueryHandler<TQuery, TResponse>`.
+  - Handlers: Must be `internal sealed`, use primary constructors, and be auto-registered via Scrutor assembly scanning. Handlers are wrapped by validation and logging decorators. NEVER register handlers manually in DI.
+  - Error Handling (Result Pattern, NO business exceptions): Return `Result` or `Result<T>` via `Result.Failure(...)` using static `Error` definitions from `{Entity}Errors` catalogs. Error codes must follow `"{FeaturePlural}.{Reason}"`.
+  - Endpoints: Map `Result` responses using `result.Match(Results.Ok, CustomResults.Problem)`.
+  - Validation: Use FluentValidation `AbstractValidator<TCommand>`. Validators run automatically inside the command validation decorator (commands only, never queries).
+  - Data & Persistence: Handlers inject `IApplicationDbContext` directly (no generic repository abstractions). Domain entities reference each other strictly by ID (`Guid` / strongly-typed IDs), with NO EF navigation properties between aggregates/entities.
+  - Time: Always inject and use `TimeProvider` (`timeProvider.GetUtcNow()`). NEVER call `DateTime.UtcNow` or `DateTime.Now`.
+  - Serialization: JSON serializes all enums as strings (`JsonStringEnumConverter`).
 
 rules:
   proposal:
-    - Definir explícitamente qué queda FUERA de alcance (Non-goals).
-    - Indicar qué Vertical Slices existentes se verán afectados o si se crea uno nuevo.
+    - Clearly identify which Clean Architecture layers (Domain, Application, Infrastructure, Api) and bounded contexts/features are impacted.
+    - Explicitly list out-of-scope items.
   specs:
-    - Redactar escenarios en formato Given/When/Then cubriendo casos de éxito, validación (400) y errores de negocio (404/409/422).
-    - Marcar requisitos como ADDED, MODIFIED o REMOVED.
+    - Use Given/When/Then scenarios for every requirement.
+    - Explicitly specify expected domain `Error` codes (`"{FeaturePlural}.{Reason}"`) for all failure scenarios and HTTP status mappings.
   design:
-    - Listar las rutas exactas de los archivos dentro de Features/<Dominio>/<CasoDeUso>/.
-    - Especificar el contrato HTTP (método, ruta, Request DTO, Response DTO y códigos de estado).
-    - Prohibir añadir paquetes NuGet externos sin aprobación explícita.
+    - Define exact Command/Query contracts, `AbstractValidator<TCommand>` rules, `{Entity}Errors` entries, and Minimal API endpoint routes.
+    - Verify aggregate boundaries: entities must only reference related entities by ID without navigation properties.
+    - Ensure no manual DI registration is proposed for handlers (rely on Scrutor scanning).
   tasks:
-    - Dividir en tareas pequeñas (implementación del slice, registro de endpoint, tests unitarios/integración).
-    - Incluir siempre una tarea final ejecutando 'dotnet build' y 'dotnet test' sin advertencias ni errores.
+    - Order tasks from inside out: Domain (entities, domain events, `{Entity}Errors`) -> Application (commands/queries, validators, `internal sealed` handlers) -> Infrastructure (EF configurations, migrations) -> Api (Minimal API endpoints).
+    - Include unit tests for domain logic/handlers (using `FakeTimeProvider`) and integration tests for endpoints.
 
+operations:
+  apply:
+    guidance:
+      - Strictly enforce `internal sealed` + primary constructors on all command/query handlers.
+      - Never use `DateTime.UtcNow`, `MediatR`, navigation properties between entities, or manual handler DI registrations.
+      - Run `dotnet build` and `dotnet test` to verify compilation and tests before completing tasks.
+  archive:
+    guidance:
+      - Summarize added/modified commands, queries, error codes, and endpoint contracts before finishing.
